@@ -12,9 +12,8 @@ namespace GitBlame.Models
 	/// </summary>
 	internal sealed class BlameResult : INotifyPropertyChanged
 	{
-		public BlameResult(Uri? webRootUrl, IReadOnlyList<Block> blocks, IList<Line> lines, Dictionary<string, Commit> commits)
+		public BlameResult(IReadOnlyList<Block> blocks, IList<Line> lines, Dictionary<string, Commit> commits)
 		{
-			WebRootUrl = webRootUrl;
 			Blocks = blocks;
 			m_lines = lines;
 			m_linesReadOnly = m_lines.AsReadOnly();
@@ -22,7 +21,6 @@ namespace GitBlame.Models
 			m_commitsReadOnly = m_commits.Values.ToList().AsReadOnly();
 		}
 
-		public Uri? WebRootUrl { get; }
 		public IReadOnlyList<Block> Blocks { get; private set; }
 		public IReadOnlyList<Commit> Commits => m_commitsReadOnly;
 		public IReadOnlyList<Line> Lines => m_linesReadOnly;

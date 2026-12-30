@@ -46,21 +46,11 @@ namespace GitBlame.Models
 			BlameResult blameResult;
 			using (var repo = new Repository(repositoryPath))
 			{
-				// try to determine if the remote URL is plausibly a github.com or GitHub Enterprise URL
-				Uri? webRootUrl = repo.Network.Remotes
-					.OrderBy(x => x.Name == "origin" ? 0 : 1)
-					.ThenBy(x => x.Name)
-					.Select(x =>
-					{
-						Match m = Regex.Match(x.Url, @"^(git@(?'host'[^:]+):(?'user'[^/]+)/(?'repo'[^/]+)\.git|(git|https?)://(?'host'[^/]+)/(?'user'[^/]+)/(?'repo'[^/]+)\.git)$", RegexOptions.ExplicitCapture);
-						return m.Success ? new Uri($"https://{m.Groups["host"].Value}/{m.Groups["user"].Value}/{m.Groups["repo"].Value}/") : null;
-					}).FirstOrDefault(x => x is object);
-
 				var loadingPerson = new Person("Loading…", "loading");
 				var commit = new Commit(UncommittedChangesCommitId, loadingPerson, DateTimeOffset.Now, loadingPerson, DateTimeOffset.Now, "", null, null);
 
 				// create a fake blame result that assigns all the code to the HEAD revision
-				blameResult = new BlameResult(webRootUrl, new[] { new Block(1, currentLines.Length, commit, fileName, 1) }.AsReadOnly(),
+				blameResult = new BlameResult(new[] { new Block(1, currentLines.Length, commit, fileName, 1) }.AsReadOnly(),
 					currentLines.Select((l, n) => new Line(n + 1, l, true)).ToList(),
 					new Dictionary<string, Commit> { { commit.Id, commit } });
 			}
@@ -96,31 +86,18 @@ namespace GitBlame.Models
 				// run "git blame"
 				// use any replace refs (e.g., grafts onto older history), even if the repository disables them by default;
 				// this has no effect if there are none
-				var startInfo = new ProcessStartInfo(GetGitPath(), ["-c", "core.useReplaceRefs=true", "blame", "--incremental", "--encoding=utf-8"])
-				{
-					WorkingDirectory = Path.GetDirectoryName(repositoryPath),
-					RedirectStandardOutput = true,
-					RedirectStandardError = true,
-					StandardOutputEncoding = Encoding.UTF8,
-					StandardErrorEncoding = Encoding.UTF8,
-					CreateNoWindow = true,
-				};
+				List<string> arguments = ["-c", "core.useReplaceRefs=true", "blame", "--incremental", "--encoding=utf-8"];
 				if (blameCommitId is object)
-					startInfo.ArgumentList.Add(blameCommitId);
-				startInfo.ArgumentList.Add("--");
-				startInfo.ArgumentList.Add(fileName);
-
-				var results = Process.RunAndCaptureText(startInfo);
-				if (results.ExitStatus.ExitCode != 0)
-				{
-					Log.Error("git blame exited with code {0}: {1}", results.ExitStatus.ExitCode, results.StandardError);
+					arguments.Add(blameCommitId);
+				arguments.AddRange(["--", fileName]);
+				if (RunGit(repositoryPath, arguments) is not string output)
 					return;
-				}
 
 				// parse output
 				var blocks = new List<Block>();
 				var commits = new Dictionary<string, Commit>();
-				ParseBlameOutput(results.StandardOutput, blocks, commits);
+				ParseBlameOutput(output, blocks, commits);
+				SetWebRootUrls(repositoryPath, commits);
 
 				// allocate a (1-based) array for all lines in the file
 				int lineCount = blocks.Sum(b => b.LineCount);
@@ -205,6 +182,94 @@ namespace GitBlame.Models
 
 			return blameResult;
 		}
+
+		// Runs git in the repository's working directory; returns its output, or null if it failed.
+		private static string? RunGit(string repositoryPath, IEnumerable<string> arguments)
+		{
+			var startInfo = new ProcessStartInfo(GetGitPath(), arguments)
+			{
+				WorkingDirectory = Path.GetDirectoryName(repositoryPath),
+				RedirectStandardOutput = true,
+				RedirectStandardError = true,
+				StandardOutputEncoding = Encoding.UTF8,
+				StandardErrorEncoding = Encoding.UTF8,
+				CreateNoWindow = true,
+			};
+
+			var results = Process.RunAndCaptureText(startInfo);
+			if (results.ExitStatus.ExitCode == 0)
+				return results.StandardOutput;
+
+			Log.Error("git {0} exited with code {1}: {2}", startInfo.ArgumentList.FirstOrDefault(x => x is "blame" or "rev-list"), results.ExitStatus.ExitCode, results.StandardError);
+			return null;
+		}
+
+		// Determines where each commit can be viewed on the web. Commits that are only part of the history because a
+		// replace ref grafts them on belong to a different repository, whose URL is found through "alternates".
+		private static void SetWebRootUrls(string repositoryPath, Dictionary<string, Commit> commits)
+		{
+			using var repo = new Repository(repositoryPath);
+			Uri? webRootUrl = GetWebRootUrl(repo);
+			foreach (var commit in commits.Values.Where(x => x.Id != UncommittedChangesCommitId))
+				commit.WebRootUrl = webRootUrl;
+
+			// find the parents that replace refs add (LibGit2Sharp ignores replace refs, so it reads the original commits)
+			var graftParents = new List<string>();
+			foreach (var reference in repo.Refs.FromGlob("refs/replace/*"))
+			{
+				var original = repo.Lookup<LibGit2Sharp.Commit>(reference.CanonicalName["refs/replace/".Length..]);
+				if (original is null || reference.ResolveToDirectReference()?.Target is not LibGit2Sharp.Commit replacement)
+					continue;
+				graftParents.AddRange(replacement.Parents.Select(x => x.Sha).Except(original.Parents.Select(x => x.Sha)));
+			}
+
+			if (graftParents.Count == 0 || RunGit(repositoryPath, ["rev-list", .. graftParents, "--not", "--remotes"]) is not string output)
+				return;
+
+			var graftedCommits = output.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+				.Where(commits.ContainsKey)
+				.Select(x => commits[x])
+				.ToList();
+			if (graftedCommits.Count == 0)
+				return;
+
+			Uri? graftedWebRootUrl = GetAlternateWebRootUrl(repositoryPath, graftParents);
+			foreach (var commit in graftedCommits)
+				commit.WebRootUrl = graftedWebRootUrl;
+		}
+
+		// Finds the URL of a repository that this one borrows objects from and that contains one of the specified commits.
+		private static Uri? GetAlternateWebRootUrl(string repositoryPath, List<string> commitIds)
+		{
+			string objectsPath = Path.Combine(repositoryPath, "objects");
+			string alternatesPath = Path.Combine(objectsPath, "info", "alternates");
+			if (!File.Exists(alternatesPath))
+				return null;
+
+			foreach (string line in File.ReadLines(alternatesPath).Where(x => x.Length != 0 && x[0] != '#'))
+			{
+				string? alternatePath = Path.GetDirectoryName(Path.GetFullPath(line, objectsPath));
+				if (!Repository.IsValid(alternatePath))
+					continue;
+
+				using var alternate = new Repository(alternatePath);
+				if (commitIds.Any(x => alternate.Lookup<LibGit2Sharp.Commit>(x) is object) && GetWebRootUrl(alternate) is Uri webRootUrl)
+					return webRootUrl;
+			}
+
+			return null;
+		}
+
+		// Determines if the remote URL is plausibly a github.com or GitHub Enterprise URL.
+		private static Uri? GetWebRootUrl(Repository repo) =>
+			repo.Network.Remotes
+				.OrderBy(x => x.Name == "origin" ? 0 : 1)
+				.ThenBy(x => x.Name)
+				.Select(x =>
+				{
+					Match m = Regex.Match(x.Url, @"^(git@(?'host'[^:]+):(?'user'[^/]+)/(?'repo'[^/]+)\.git|(git|https?)://(?'host'[^/]+)/(?'user'[^/]+)/(?'repo'[^/]+)\.git)$", RegexOptions.ExplicitCapture);
+					return m.Success ? new Uri($"https://{m.Groups["host"].Value}/{m.Groups["user"].Value}/{m.Groups["repo"].Value}/") : null;
+				}).FirstOrDefault(x => x is object);
 
 		private static void ParseBlameOutput(string output, List<Block> blocks, Dictionary<string, Commit> commits)
 		{

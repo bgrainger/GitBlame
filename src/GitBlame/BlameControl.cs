@@ -195,8 +195,8 @@ namespace GitBlame
 
 				Commit commit = block.RawCommit;
 				m_blamePreviousMenuItem.CommandParameter = commit.PreviousCommitId is null ? null : new BlamePreviousModel(commit.PreviousCommitId, commit.PreviousFileName!, previousTopLine);
-				m_viewCommitAtGitHubMenuItem.CommandParameter = m_blame.WebRootUrl is object && commit.Id != GitWrapper.UncommittedChangesCommitId ? new Uri(m_blame.WebRootUrl, "commit/" + commit.Id) : null;
-				m_viewLineAtGitHubMenuItem.CommandParameter = m_blame.WebRootUrl is object && commit.Id != GitWrapper.UncommittedChangesCommitId ? new Uri(m_blame.WebRootUrl, "blob/{0}/{1}#L{2}".FormatInvariant(commit.Id, block.RawBlock.FileName, line.LineNumber)) : null;
+				m_viewCommitAtGitHubMenuItem.CommandParameter = commit.WebRootUrl is object ? new Uri(commit.WebRootUrl, "commit/" + commit.Id) : null;
+				m_viewLineAtGitHubMenuItem.CommandParameter = commit.WebRootUrl is object ? new Uri(commit.WebRootUrl, "blob/{0}/{1}#L{2}".FormatInvariant(commit.Id, block.RawBlock.FileName, line.LineNumber)) : null;
 				ContextMenu.IsOpen = true;
 			}
 			else

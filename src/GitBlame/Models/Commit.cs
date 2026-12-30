@@ -30,5 +30,10 @@ namespace GitBlame.Models
 		public string? PreviousCommitId { get; }
 		public string? PreviousFileName { get; }
 		public string? Message { get; set; }
+
+		/// <summary>
+		/// The web page of the repository that this commit can be viewed in, if known.
+		/// </summary>
+		public Uri? WebRootUrl { get; set; }
 	}
 }
