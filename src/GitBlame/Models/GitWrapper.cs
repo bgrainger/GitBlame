@@ -94,21 +94,33 @@ namespace GitBlame.Models
 #endif
 
 				// run "git blame"
-				var git = new ExternalProcess(GetGitPath(), Path.GetDirectoryName(repositoryPath)!);
 				// use any replace refs (e.g., grafts onto older history), even if the repository disables them by default;
 				// this has no effect if there are none
-				var arguments = new List<string> { "-c", "core.useReplaceRefs=true", "blame", "--incremental", "--encoding=utf-8" };
+				var startInfo = new ProcessStartInfo(GetGitPath(), ["-c", "core.useReplaceRefs=true", "blame", "--incremental", "--encoding=utf-8"])
+				{
+					WorkingDirectory = Path.GetDirectoryName(repositoryPath),
+					RedirectStandardOutput = true,
+					RedirectStandardError = true,
+					StandardOutputEncoding = Encoding.UTF8,
+					StandardErrorEncoding = Encoding.UTF8,
+					CreateNoWindow = true,
+				};
 				if (blameCommitId is object)
-					arguments.Add(blameCommitId);
-				arguments.AddRange(new[] { "--", fileName });
-				var results = git.Run(new ProcessRunSettings(arguments.ToArray()));
-				if (results.ExitCode != 0)
+					startInfo.ArgumentList.Add(blameCommitId);
+				startInfo.ArgumentList.Add("--");
+				startInfo.ArgumentList.Add(fileName);
+
+				var results = Process.RunAndCaptureText(startInfo);
+				if (results.ExitStatus.ExitCode != 0)
+				{
+					Log.Error("git blame exited with code {0}: {1}", results.ExitStatus.ExitCode, results.StandardError);
 					return;
+				}
 
 				// parse output
 				var blocks = new List<Block>();
 				var commits = new Dictionary<string, Commit>();
-				ParseBlameOutput(results.Output, blocks, commits);
+				ParseBlameOutput(results.StandardOutput, blocks, commits);
 
 				// allocate a (1-based) array for all lines in the file
 				int lineCount = blocks.Sum(b => b.LineCount);

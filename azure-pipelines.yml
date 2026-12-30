@@ -4,9 +4,9 @@ jobs:
     vmImage: 'windows-latest'
   steps:
   - task: UseDotNet@2
-    displayName: 'Install .NET Core 3.0 SDK'
+    displayName: 'Install .NET 11 SDK'
     inputs:
-      version: '3.0.100'
+      version: '11.0.x'
 
   - task: DotNetCoreCLI@2
     displayName: 'Restore packages'

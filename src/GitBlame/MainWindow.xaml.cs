@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Runtime;
 using System.Windows;
@@ -108,8 +109,9 @@ namespace GitBlame
 				try
 				{
 					var position = m_model.Position;
-					var arguments = position is null ? "" : "/restart \"{0}\" \"{1}\" {2} {3}".FormatInvariant(position.RepoPath, position.FileName, position.CommitId ?? "null", Blame.TopLineNumber ?? 1);
-					Process.Start(path, arguments);
+					string[] arguments = position is null ? [] :
+						["/restart", position.RepoPath!, position.FileName!, position.CommitId ?? "null", (Blame.TopLineNumber ?? 1).ToString(CultureInfo.InvariantCulture)];
+					Process.StartAndForget(path, arguments);
 					Application.Current.Shutdown(0);
 				}
 				catch (Win32Exception)
