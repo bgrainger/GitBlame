@@ -95,7 +95,9 @@ namespace GitBlame.Models
 
 				// run "git blame"
 				var git = new ExternalProcess(GetGitPath(), Path.GetDirectoryName(repositoryPath)!);
-				var arguments = new List<string> { "blame", "--incremental", "--encoding=utf-8" };
+				// use any replace refs (e.g., grafts onto older history), even if the repository disables them by default;
+				// this has no effect if there are none
+				var arguments = new List<string> { "-c", "core.useReplaceRefs=true", "blame", "--incremental", "--encoding=utf-8" };
 				if (blameCommitId is object)
 					arguments.Add(blameCommitId);
 				arguments.AddRange(new[] { "--", fileName });
