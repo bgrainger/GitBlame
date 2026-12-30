@@ -3,6 +3,8 @@ using System.IO;
 using System.Reactive.Linq;
 using NLog;
 using ReactiveUI;
+using ReactiveUI.Binding.Reactive;
+using ReactiveUI.Reactive;
 
 namespace GitBlame.ViewModels
 {

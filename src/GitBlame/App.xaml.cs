@@ -8,7 +8,7 @@ using System.Runtime;
 using System.Windows;
 using GitBlame.ViewModels;
 using NLog;
-using ReactiveUI.Builder;
+using ReactiveUI.Reactive.Builder;
 
 namespace GitBlame
 {

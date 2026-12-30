@@ -15,6 +15,7 @@ using GitBlame.Layout;
 using GitBlame.Models;
 using GitBlame.Utility;
 using ReactiveUI;
+using ReactiveUI.Reactive;
 
 namespace GitBlame
 {

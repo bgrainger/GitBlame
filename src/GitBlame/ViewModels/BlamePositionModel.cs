@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using GitBlame.Models;
 using ReactiveUI;
+using ReactiveUI.Reactive;
 
 namespace GitBlame.ViewModels
 {

@@ -12,6 +12,7 @@ using GitBlame.ViewModels;
 using MahApps.Metro.Controls;
 using Microsoft.Win32;
 using ReactiveUI;
+using ReactiveUI.Binding.Reactive;
 
 namespace GitBlame
 {
